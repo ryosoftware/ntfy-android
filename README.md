@@ -6,6 +6,10 @@ THE ONLY TWO CHANGES I MADE FROM ORIGINAL REPO ARE:
    * ALLOW UPDATE ICONS FOR ALL ITEMS, EVEN APP ITEMS
 ***
 
+## Releases
+
+APK files in releases tab are based in Fdroid.
+
 ## License
 Distributed under the [Apache License 2.0](LICENSE).
 
