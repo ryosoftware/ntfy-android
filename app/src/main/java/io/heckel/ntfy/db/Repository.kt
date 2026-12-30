@@ -15,12 +15,13 @@ import androidx.lifecycle.asLiveData
 import androidx.lifecycle.map
 import io.heckel.ntfy.msg.ApiService
 import io.heckel.ntfy.util.Log
+import io.heckel.ntfy.util.normalizeBaseUrl
 import io.heckel.ntfy.util.validUrl
 import kotlinx.coroutines.flow.Flow
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-class Repository(private val sharedPrefs: SharedPreferences, database: Database) {
+class Repository(private val sharedPrefs: SharedPreferences, private val database: Database) {
     private val subscriptionDao = database.subscriptionDao()
     private val notificationDao = database.notificationDao()
     private val userDao = database.userDao()
@@ -146,10 +147,10 @@ class Repository(private val sharedPrefs: SharedPreferences, database: Database)
 
     @Suppress("RedundantSuspendModifier")
     @WorkerThread
-    suspend fun addNotification(notification: Notification): Boolean {
+    suspend fun addNotification(notification: Notification): Boolean = database.runInTransaction<Boolean> {
         val maybeExistingNotification = notificationDao.get(notification.id)
         if (maybeExistingNotification != null || notification.event != ApiService.EVENT_MESSAGE) {
-            return false
+            return@runInTransaction false
         }
         // Mark old notifications with the same sequence ID as deleted (this is an update to an existing sequence)
         if (notification.sequenceId.isNotEmpty()) {
@@ -158,7 +159,7 @@ class Repository(private val sharedPrefs: SharedPreferences, database: Database)
         // Does not move lastNotificationId: only polls and stream reads do (see updateLastNotificationId),
         // since a push for message B must not skip a dropped message A on the next poll
         notificationDao.add(notification)
-        return true
+        true
     }
 
     fun updateNotification(notification: Notification) {
@@ -492,12 +493,14 @@ class Repository(private val sharedPrefs: SharedPreferences, database: Database)
     }
 
     fun getDefaultBaseUrl(): String? {
-        return sharedPrefs.getString(SHARED_PREFS_DEFAULT_BASE_URL, null) ?:
-            sharedPrefs.getString(SHARED_PREFS_UNIFIED_PUSH_BASE_URL, null) // Fall back to UP URL, removed when default is set!
+        return (sharedPrefs.getString(SHARED_PREFS_DEFAULT_BASE_URL, null) ?:
+            sharedPrefs.getString(SHARED_PREFS_UNIFIED_PUSH_BASE_URL, null)) // Fall back to UP URL, removed when default is set!
+            ?.let { normalizeBaseUrl(it) }
     }
 
     fun setDefaultBaseUrl(baseUrl: String) {
-        if (baseUrl == "") {
+        val normalizedBaseUrl = normalizeBaseUrl(baseUrl)
+        if (normalizedBaseUrl == "") {
             sharedPrefs.edit {
                 remove(SHARED_PREFS_UNIFIED_PUSH_BASE_URL) // Remove legacy key
                     .remove(SHARED_PREFS_DEFAULT_BASE_URL)
@@ -505,7 +508,7 @@ class Repository(private val sharedPrefs: SharedPreferences, database: Database)
         } else {
             sharedPrefs.edit {
                 remove(SHARED_PREFS_UNIFIED_PUSH_BASE_URL) // Remove legacy key
-                    .putString(SHARED_PREFS_DEFAULT_BASE_URL, baseUrl)
+                    .putString(SHARED_PREFS_DEFAULT_BASE_URL, normalizedBaseUrl)
             }
         }
     }
